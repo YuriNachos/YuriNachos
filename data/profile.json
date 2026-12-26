@@ -2,7 +2,7 @@
  "generated": "2026-12-27",
  "name": "Yuri Chukhlib",
  "login": "YuriNachos",
- "role": "iOS Team Lead",
+ "role": "iOS Engineering Manager",
  "city": "Warsaw",
  "totals": {
   "contributions": 7420,
@@ -1854,7 +1854,7 @@
   {
    "repo": "openclaw/openclaw",
    "merged": 9,
-   "stars": 396872,
+   "stars": 396873,
    "lang": "TypeScript"
   },
   {
@@ -1866,7 +1866,7 @@
   {
    "repo": "thaw-app/Thaw",
    "merged": 8,
-   "stars": 13419,
+   "stars": 13421,
    "lang": "Swift"
   },
   {
@@ -1884,7 +1884,7 @@
   {
    "repo": "cline/cline",
    "merged": 7,
-   "stars": 72374,
+   "stars": 72375,
    "lang": "TypeScript"
   },
   {
@@ -1914,7 +1914,7 @@
   {
    "repo": "unclecode/crawl4ai",
    "merged": 6,
-   "stars": 89462,
+   "stars": 89463,
    "lang": "Python"
   },
   {
@@ -1998,7 +1998,7 @@
   {
    "repo": "realskyrin/capcap",
    "merged": 4,
-   "stars": 1187,
+   "stars": 1186,
    "lang": "Swift"
   },
   {
@@ -2058,7 +2058,7 @@
   {
    "repo": "Javis603/token-monitor",
    "merged": 2,
-   "stars": 5001,
+   "stars": 5003,
    "lang": "JavaScript"
   },
   {
@@ -2076,7 +2076,7 @@
   {
    "repo": "abiosoft/colima",
    "merged": 2,
-   "stars": 32163,
+   "stars": 32164,
    "lang": "Go"
   },
   {
@@ -2160,7 +2160,7 @@
   {
    "repo": "stablyai/orca",
    "merged": 1,
-   "stars": 215195,
+   "stars": 215219,
    "lang": "TypeScript"
   }
  ],
@@ -2372,7 +2372,7 @@
  },
  "currentStreak": 17,
  "streakEnd": "2026-12-27",
- "combinedStarsOfMergedProjects": 1258095,
+ "combinedStarsOfMergedProjects": 1258126,
  "openSource": {
   "opened": 506,
   "merged": 206,

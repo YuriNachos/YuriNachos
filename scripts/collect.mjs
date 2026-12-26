@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const TIME_ZONE = 'Europe/Warsaw';
 const FIRST_YEAR = 2016;
-const PERSON = { name: 'Yuri Chukhlib', role: 'iOS Team Lead', city: 'Warsaw' };
+const PERSON = { name: 'Yuri Chukhlib', role: 'iOS Engineering Manager', city: 'Warsaw' };
 const TOOL = { repo: 'claude-scope', what: 'status line for Claude Code', lang: 'TypeScript' };
 const OTHER = { lang: 'Other', color: '#8b949e' };
 const NAMED_LANGUAGES = 7; // the card has room for these plus Other
