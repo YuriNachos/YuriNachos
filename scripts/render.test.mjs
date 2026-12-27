@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { bestDay, currentStreak, longestRun, monthSums, sum, weekdaySums } from './collect.mjs';
 
 const RENDER = fileURLToPath(new URL('render.mjs', import.meta.url));
 const load = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
@@ -21,7 +22,6 @@ after(() => { if (!process.env.KEEP) rmSync(DIR, { recursive: true, force: true 
 const DAY = 864e5;
 const parse = (iso) => new Date(iso + 'T00:00:00Z');
 const iso = (t) => new Date(t).toISOString().slice(0, 10);
-const sum = (list) => list.reduce((a, b) => a + b, 0);
 
 /** small seeded generator: the same date always gives the same data */
 function random(seed) {
@@ -49,19 +49,9 @@ function simulate(date, { size = 22, idle = 0.25, streakTo = '2027-01-26', prs =
   const d = structuredClone(PRESENT), total = sum(days.map((q) => q.count));
   d.generated = date;
   d.days = days;
-  d.contributionsByMonth = {};
-  d.contributionsByWeekdaySunFirst = Array(7).fill(0);
-  for (const q of days) {
-    d.contributionsByMonth[q.date.slice(0, 7)] = (d.contributionsByMonth[q.date.slice(0, 7)] ?? 0) + q.count;
-    d.contributionsByWeekdaySunFirst[q.weekday] += q.count;
-  }
-  let end = days.length - 1, run = 0, longest = 0;
-  if (!days[end].count) end--;
-  let from = end;
-  while (from >= 0 && days[from].count) from--;
-  for (const q of days) longest = Math.max(longest, (run = q.count ? run + 1 : 0));
-  d.currentStreak = end - from;
-  d.streakEnd = end > from ? days[end].date : null;
+  d.contributionsByMonth = monthSums(days);
+  d.contributionsByWeekdaySunFirst = weekdaySums(days);
+  ({ length: d.currentStreak, end: d.streakEnd } = currentStreak(days));
 
   for (let y = +lastKnown.slice(0, 4); y <= +date.slice(0, 4); y++) {
     const fresh = [...all].filter(([k]) => k.startsWith(`${y}-`) && k > lastKnown && k <= date), old = d.years.find((r) => r.year === y);
@@ -77,7 +67,7 @@ function simulate(date, { size = 22, idle = 0.25, streakTo = '2027-01-26', prs =
     if (n) d.mergedByMonth[iso(t).slice(0, 7)] = n;
     added += n;
   }
-  d.totals = { contributions: total, private: Math.round(total * 0.89), mergedPRs: d.totals.mergedPRs + added, projects: d.totals.projects + Math.round(added / 5), activeDays: days.filter((q) => q.count).length, bestDay: days.reduce((a, q) => (q.count > a.count ? q : a)), longestRun: longest };
+  d.totals = { contributions: total, private: Math.round(total * 0.89), mergedPRs: d.totals.mergedPRs + added, projects: d.totals.projects + Math.round(added / 5), activeDays: days.filter((q) => q.count).length, bestDay: bestDay(days), longestRun: longestRun(days) };
   d.openSource.merged = d.totals.mergedPRs;
   d.openSource.opened += added * 2;
   d.openSource.additionsMerged += added * 77;
@@ -168,6 +158,7 @@ function broken(svg, d) {
   const style = svg.match(/<style>[^<]*<\/style>/)[0], marks = svg.match(/<[^>]*>/g).join('\n');
   const words = [...svg.replace(style, '').matchAll(/>([^<]+)</g)].map(([, s]) => {
     const text = plain(s);
+    if (!BAD.test(text)) return '';
     // a long name is cut at the end
     if (text.endsWith('…') && names.some((n) => n.startsWith(text.slice(0, -1)))) return '';
     return names.reduce((t, n) => t.replaceAll(n, ''), text);
@@ -188,7 +179,7 @@ function readCalendar(svg) {
 }
 /** upper and lower edge of a column at x */
 const spanAt = (c, x) => { const e = c.dy * (1 - Math.abs(x - c.x) / c.dx); return e < 0 ? null : [c.y - e, c.y + c.h + e]; };
-const covers = (c, [x0, y0, x1, y1]) => [Math.max(x0, c.x - c.dx), Math.min(x1, c.x + c.dx), Math.min(x1, Math.max(x0, c.x))].some((x) => { const s = x >= x0 && x <= x1 && spanAt(c, x); return s && s[0] < y1 && s[1] > y0; });
+const covers = (c, [x0, y0, x1, y1]) => x0 <= c.x + c.dx && x1 >= c.x - c.dx && [Math.max(x0, c.x - c.dx), Math.min(x1, c.x + c.dx), Math.min(x1, Math.max(x0, c.x))].some((x) => { const s = x >= x0 && x <= x1 && spanAt(c, x); return s && s[0] < y1 && s[1] > y0; });
 
 /** Flags, month names and columns of a hero must keep apart. */
 function checkCalendar(want, svg, { w, texts }, d, phone) {
@@ -255,7 +246,7 @@ function checkCalendar(want, svg, { w, texts }, d, phone) {
   if (phone && active) want(Math.min(...columns.map((c) => c.y - c.dy), ...texts.filter((t) => t.box[1] > 225).map((t) => t.box[1])) < 340, 'a hole under the headline');
 }
 
-function check(name, svg, d) {
+function check(name, svg, d, seen) {
   const problems = [], want = (ok, msg) => { if (!ok) problems.push(msg); };
   const bad = broken(svg, d);
   want(!bad.length, `bad value: ${bad[0]}`);
@@ -265,16 +256,16 @@ function check(name, svg, d) {
   }
   want(!/(width|height|r|rx|ry)="-/.test(svg), 'negative size');
 
-  const seen = read(svg), { w, h, texts, lines, cards } = seen;
+  const { w, h, texts, lines, cards } = seen;
   want(texts.length > 15, `only ${texts.length} texts found`);
   const at = (t) => `"${t.s}" [${t.box.map(Math.round)}]`;
   for (const t of texts) {
     const [x0, y0, x1, y1] = t.card ?? [0, 0, w, h];
     want(t.box[0] >= x0 && t.box[1] >= y0 && t.box[2] <= x1 && t.box[3] <= y1, `${at(t)} leaves ${t.card ? 'its card' : 'the picture'}`);
   }
-  texts.forEach((a, i) => texts.slice(i + 1).forEach((b) => want(!hit(a.box, b.box), `${at(a)} covers ${at(b)}`)));
+  texts.forEach((a, i) => texts.slice(i + 1).forEach((b) => hit(a.box, b.box) && want(false, `${at(a)} covers ${at(b)}`)));
   for (const l of lines) want(l[3] - l[1] < 420, `the pole [${l.map(Math.round)}] is too long`);
-  for (const l of lines) for (const t of texts) want(!hit(l, t.box), `the line [${l.map(Math.round)}] crosses ${at(t)}`);
+  for (const l of lines) for (const t of texts) if (hit(l, t.box)) want(false, `the line [${l.map(Math.round)}] crosses ${at(t)}`);
   for (const c of cards) want(c[2] <= w + 1 && c[3] <= h + 1, 'a card leaves the picture');
 
   // years: only the compared pair, the best year, and years of the window
@@ -320,8 +311,7 @@ async function draw(label, d, verify = check) {
   await promisify(execFile)(process.execPath, [RENDER], { env: { ...process.env, DATA: input, OUT: dir } });
   const files = {};
   for (const n of ['hero', 'stats', 'hero-phone', 'stats-phone']) for (const theme of ['dark', 'light']) files[`${n}-${theme}`] = readFileSync(join(dir, `${n}-${theme}.svg`), 'utf8');
-  for (const [n, svg] of Object.entries(files)) verify(`${label} ${n}`, svg, d);
-  return Object.fromEntries(Object.entries(files).map(([n, svg]) => [n, read(svg).texts.map((t) => t.s)]));
+  return Object.fromEntries(Object.entries(files).map(([n, svg]) => { const seen = read(svg); verify(`${label} ${n}`, svg, d, seen); return [n, seen.texts.map((t) => t.s)]; }));
 }
 
 // ---------------------------------------------------------------- tests
@@ -369,7 +359,6 @@ test('today has no contributions yet', async () => {
   assert.ok(pics['hero-dark'].some((s) => s.includes('up to Jan 9')));
 });
 
-test('data without streakEnd', () => draw('no-streak-end', simulate('2027-01-10', { patch: (d) => delete d.streakEnd })));
 
 test('quiet year with a broken streak', async () => {
   await draw('quiet', simulate('2027-11-20', { size: 2, idle: 0.85, prs: 0, streakTo: '2026-12-27' }));

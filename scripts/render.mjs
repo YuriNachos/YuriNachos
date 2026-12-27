@@ -4,6 +4,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { bestDay, sum } from './collect.mjs';
 
 const DATA = process.env.DATA || fileURLToPath(new URL('../data/profile.json', import.meta.url));
 const OUT = process.env.OUT || fileURLToPath(new URL('../assets', import.meta.url));
@@ -38,7 +39,8 @@ const THEMES = {
 
 const COS = Math.cos(Math.PI / 6);
 const FONT = `-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif`;
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const FULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const MONTHS = FULL.map((m) => m.slice(0, 3));
 
 const n1 = (v) => String(Math.round(v * 10) / 10);
 const n3 = (v) => String(Math.round(v * 1000) / 1000);
@@ -46,7 +48,6 @@ const fmt = new Intl.NumberFormat('en-US').format;
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const compact = (v) => (v >= 999500 ? (v / 1e6).toFixed(2) + 'M' : v >= 1000 ? Math.round(v / 1000) + 'k' : String(v));
 
-const sum = (list) => list.reduce((a, b) => a + b, 0);
 const plural = (n, word) => `${fmt(n)} ${word}${n === 1 ? '' : 's'}`;
 
 /** Approximate text width: the viewer picks the font, so this is an estimate for a typical system font. */
@@ -103,8 +104,11 @@ class Sheet {
   }
   /** visible at rest, leaves at tOut, comes back at tIn */
   fade(tOut, tIn, { from = 'none', dim = 0, dur = 0.55 } = {}) {
-    const on = 'opacity:1;transform:none', off = `opacity:${dim};transform:${from}`;
-    return this.track([[0, on], [tOut, on, 'in'], [tOut + 0.3, off], [tIn, off, 'out'], [tIn + dur, on], [this.T, on]]);
+    return this.leave('opacity:1;transform:none', `opacity:${dim};transform:${from}`, tOut, tIn, { dur });
+  }
+  /** at rest `on`, goes to `off` at tOut within `gone` seconds, comes back at tIn within `dur` */
+  leave(on, off, tOut, tIn, { dur, ease = 'out', gone = 0.3 }) {
+    return this.track([[0, on], [tOut, on, 'in'], [tOut + gone, off], [tIn, off, ease], [tIn + dur, on], [this.T, on]]);
   }
 }
 
@@ -180,6 +184,9 @@ function thin(series, minGap) {
   return out;
 }
 
+/** Flat tile with its left corner at (x, y); rx, ry: half of its width and height */
+const rhombus = (x, y, rx, ry) => `M${n1(x)} ${n1(y)}l${n1(rx)} ${n1(-ry)} ${n1(rx)} ${n1(ry)} ${n1(-rx)} ${n1(ry)}z`;
+
 /** Isometric box whose ground rhombus has its left corner at (x, y). w runs up-right, d runs down-right. */
 function box({ x, y, w, d, h, color, pal, kL = '', kR = '', kT = '' }) {
   const dx = d * COS, wx = w * COS, dy = d / 2, wy = w / 2;
@@ -210,14 +217,13 @@ ${body}
 // ---------------------------------------------------------------- facts
 
 const { totals, openSource: oss } = data;
-/** columns are weeks that start on Sunday; the first and the last week may be incomplete */
-const OFFSET = new Date(data.days[0].date + 'T00:00:00Z').getUTCDay();
-const days = data.days.map((d, i) => ({ ...d, week: Math.floor((i + OFFSET) / 7), day: (i + OFFSET) % 7 }));
+/** columns are weeks that start on Sunday, the calendar too; only the last week may be incomplete */
+const days = data.days.map((d, i) => ({ ...d, week: Math.floor(i / 7), day: i % 7 }));
 const LAST = days.length - 1, WEEKS = days[LAST].week + 1;
 const weekSum = Array.from({ length: WEEKS }, (_, w) => sum(days.filter((d) => d.week === w).map((d) => d.count)));
 const publicCount = totals.contributions - totals.private;
 /** the first of the best days */
-const best = days.reduce((a, d) => (d.count > a.count ? d : a)), bestIdx = days.indexOf(best);
+const best = bestDay(days), bestIdx = days.indexOf(best);
 
 const years = [...data.years].sort((a, b) => a.year - b.year);
 /** the year that is still going on */
@@ -255,12 +261,11 @@ const run = (() => {
 })();
 /** the run that is still alive, or null when it is shorter than 3 days. An empty last day does not end it: that day is not over */
 const streak = (() => {
-  const end = data.streakEnd ? days.findIndex((d) => d.date === data.streakEnd) : days[LAST].count ? LAST : LAST - 1;
-  if (end < LAST - 1 || !days[end]?.count) return null;
+  const end = days[LAST].count ? LAST : LAST - 1;
+  if (!days[end]?.count) return null;
   let from = end;
   while (from > 0 && days[from - 1].count) from--;
-  // a run that fills the whole window may have started before it
-  const len = from ? end - from + 1 : Math.max(end + 1, data.currentStreak ?? 0);
+  const len = end - from + 1;
   return len >= 3 ? { len, from, to: end } : null;
 })();
 /** the current streak is also the longest one: one flag is enough */
@@ -294,7 +299,7 @@ const HERO = { T: 17.5, tour: { run: 0.4, month: 1.35, now: 2.35 }, sink: 3.3, s
 /** busy weeks get more time, so the playhead slows down where the story is */
 const weekStart = (() => {
   const weight = weekSum.map((s) => 1 + Math.sqrt(s) * 0.085);
-  const all = weight.reduce((a, b) => a + b, 0), span = HERO.sweepEnd - HERO.sweep;
+  const all = sum(weight), span = HERO.sweepEnd - HERO.sweep;
   let t = HERO.sweep;
   return [...weight, 0].map((v) => { const at = t; t += (v / all) * span; return at; });
 })();
@@ -313,12 +318,12 @@ for (let pass = 0; pass < 3; pass++) {
 const WAVE = [[0, 0, 'inOut'], [0.3, 1, 'inOut'], [0.66, 0, 'out'], [0.86, 0.2, 'inOut'], [1.1, 0]];
 
 /** counter that rewinds with the sinking wave and then really counts day by day */
-function liveSeries(valueAfterDay) {
+function liveSeries(valueAfterDay, zero = 0) {
   const end = valueAfterDay(days.length - 1);
   const s = [[0, end]];
   for (let k = 1; k <= 30; k++) {
-    const p = k / 30, w = Math.round((1 - p) * WEEKS) * 7 - 1 - OFFSET;
-    s.push([HERO.sink + p * (WEEKS * HERO.sinkStep + 0.15), k === 30 ? 0 : w < 0 ? 0 : valueAfterDay(Math.min(w, days.length - 1))]);
+    const p = k / 30, w = Math.round((1 - p) * WEEKS) * 7 - 1;
+    s.push([HERO.sink + p * (WEEKS * HERO.sinkStep + 0.15), k === 30 || w < 0 ? zero : valueAfterDay(Math.min(w, days.length - 1))]);
   }
   days.forEach((_, i) => s.push([dayTime(i) + 0.1, valueAfterDay(i)]));
   s.push([HERO.T, end]);
@@ -349,6 +354,14 @@ function quietWeeks(r) {
 
 /** share of a tile that stays empty on each side */
 const GAP = 0.09;
+/** margin of the plate around the tiles, in tiles */
+const RIM = 0.35;
+/** second line of a two-line label below the first, in sizes of the second */
+const PITCH = { flag: 1.3, month: 1.35, total: 1.12 };
+/** room under the baseline of the last line of a flag */
+const BELOW = 0.25;
+/** a pole ends at this height of the big number */
+const POLE_TOP = 0.72;
 
 /**
  * Where everything of a calendar stands, without drawing it, so several heights can be compared.
@@ -383,7 +396,7 @@ function calendar({ width, s, strips, maxH: tallest, lower = 1, ceiling = () => 
   const tags = months.map((m, k) => {
     const strip = stripOf(Math.round((m.first + m.last) / 2));
     const mid = (Math.max(m.first, strip.from) + Math.min(m.last, strip.to) + 1) / 2;
-    const [mx, y] = on(strip, mid, 7.35 + labelGap), x = k ? mx : mx - labelSize * firstNudge;
+    const [mx, y] = on(strip, mid, 7 + RIM + labelGap), x = k ? mx : mx - labelSize * firstNudge;
     // the window opens mid-month: a small total there reads as a date ("Dec 25"), so it stays hidden.
     // a month that has just begun gets its label after a few days, before that there is nothing to tell
     return { m, x, y, sum: k > 0 || firstIsWhole, gone: k > 0 && k === months.length - 1 && (!m.total || m.lastIdx - m.firstIdx < 3) };
@@ -393,7 +406,7 @@ function calendar({ width, s, strips, maxH: tallest, lower = 1, ceiling = () => 
     const half = Math.max(textWidth(t.m.name, labelSize, true), t.sum ? textWidth(fmt(t.m.total), labelSize, true) : 0) / 2;
     const x = Math.min(t.x + k * COS * s, width - 14 - half), y = t.y - k * 0.5 * s;
     const line = (str, base) => { const w = textWidth(str, labelSize, true) / 2; return [x - w, base - labelSize * 0.74, x + w, base + labelSize * 0.08]; };
-    return { x, y, name: line(t.m.name, y), total: line(fmt(t.m.total), y + labelSize * 1.12) };
+    return { x, y, name: line(t.m.name, y), total: line(fmt(t.m.total), y + labelSize * PITCH.total) };
   };
   // months cut by the window or by the fold can come too close to a neighbour: slide a little, then drop the total, then the name.
   // the newest month goes first, the others make room for it; without room for its total it waits
@@ -414,7 +427,7 @@ function calendar({ width, s, strips, maxH: tallest, lower = 1, ceiling = () => 
   if (prMonth) {
     const strip = tags.find((t) => t.m === prMonth), r = stripOf(Math.round((prMonth.first + prMonth.last) / 2));
     const own = days.flatMap((d, i) => (i >= prMonth.firstIdx && i <= prMonth.lastIdx && d.week >= r.from && d.week <= r.to ? [i] : []));
-    const edge = (q, d) => on(r, days[q].week + (days[q].day + d) / 7, 7.35 + 0.72);
+    const edge = (q, d) => on(r, days[q].week + (days[q].day + d) / 7, 7 + RIM + 0.72);
     if (!strip.gone) bracket = { from: edge(own[0], 0), to: edge(own.at(-1), 1) };
     // a label that slid along the edge can reach into the line: it ends before that
     const others = tags.filter((t) => t !== strip && !t.gone).map((t) => tagBoxes(t, 0).name);
@@ -435,7 +448,7 @@ function calendar({ width, s, strips, maxH: tallest, lower = 1, ceiling = () => 
  * floor is hidden without any clip: tiles are painted back to front, and every floor cell is opaque and painted after
  * the columns behind it. What sticks out in front of the plate is covered by the background.
  */
-function field(sheet, pal, { s, strips, maxH, lift, stripOf, on, heightOf, tags, bracket: line, labelSize }) {
+function field(sheet, pal, { s, strips, maxH, lift, on, heightOf, tags, bracket: line, labelSize }) {
   const g = GAP, size = 1 - 2 * g, dx = size * COS * s, dy = size * 0.5 * s;
   const buried = (h) => Math.ceil(lift + 3 + h * 0.12);
   const poly = (pts) => 'M' + pts.map((p) => p.map(n1).join(' ')).join('L') + 'z';
@@ -457,7 +470,7 @@ function field(sheet, pal, { s, strips, maxH, lift, stripOf, on, heightOf, tags,
   const down = ([x, y], by) => [x, y + by];
   /** the plate first, then after its tiles: the front margin, the background under it and the thickness of the plate */
   const plateOf = (r) => {
-    const a = r.from - 0.35, b = r.to + 1.35, lo = -0.35, hi = 7.35, t = s * 0.32, below = maxH + buried(maxH);
+    const a = r.from - RIM, b = r.to + 1 + RIM, lo = -RIM, hi = 7 + RIM, t = s * 0.32, below = maxH + buried(maxH);
     const [A, B, C, D] = [on(r, a, lo), on(r, b, lo), on(r, b, hi), on(r, a, hi)];
     const inner = [on(r, b, 7), on(r, r.from, 7), on(r, r.from, lo)];
     return {
@@ -466,7 +479,6 @@ function field(sheet, pal, { s, strips, maxH, lift, stripOf, on, heightOf, tags,
         `<path d="${poly([A, D, down(D, t), down(A, t)])}" fill="${pal.soft}"/><path d="${poly([D, C, down(C, t), down(D, t)])}" fill="${pal.line}"/><path d="M${[A, D, C].map((p) => p.map(n1).join(' ')).join('L')}" fill="none" stroke="${pal.plateEdge}"/>`,
     };
   };
-  const rhombus = (x, y, rx, ry) => `M${n1(x)} ${n1(y)}l${n1(rx)} ${n1(-ry)} ${n1(rx)} ${n1(ry)} ${n1(-rx)} ${n1(ry)}z`;
 
   // finale: a ring of light runs with the wave over the quiet months, where there are few columns to carry it
   const br = strips[0], bx = br.x + (best.week - br.from + best.day + 1) * COS * s, by = br.y - (best.week - best.day - br.from) * 0.5 * s;
@@ -486,9 +498,9 @@ function field(sheet, pal, { s, strips, maxH, lift, stripOf, on, heightOf, tags,
   ];
 
   let tiles = '';
-  // days outside the window complete the first and the last week as bare floor, which hides the sunk columns behind them
-  const bare = (week, from, to) => Array.from({ length: to - from }, (_, k) => ({ week, day: from + k, bare: true }));
-  const all = [...bare(0, 0, OFFSET), ...days.map((d, i) => ({ ...d, i })), ...bare(WEEKS - 1, days[LAST].day + 1, 7)].sort((a, b) => b.week - a.week || a.day - b.day);
+  // days after today complete the last week as bare floor, which hides the sunk columns behind them
+  const bare = Array.from({ length: 6 - days[LAST].day }, (_, k) => ({ week: WEEKS - 1, day: days[LAST].day + 1 + k, bare: true }));
+  const all = [...days.map((d, i) => ({ ...d, i })), ...bare].sort((a, b) => b.week - a.week || a.day - b.day);
   for (const r of strips) {
     const { back, front } = plateOf(r);
     tiles += back;
@@ -520,8 +532,8 @@ function field(sheet, pal, { s, strips, maxH, lift, stripOf, on, heightOf, tags,
   const sheetH = s * 3.4;
   sheet.defs.push(`<linearGradient id="${grad}" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="${pal.head}" stop-opacity=".42"/><stop offset="1" stop-color="${pal.head}" stop-opacity="0"/></linearGradient>`);
   for (const r of strips) {
-    const [hx, hy] = on(r, r.from, -0.35), [ex, ey] = on(r, r.from, 7.35);
-    const move = (w) => { const [x, y] = on(r, w, -0.35); return `transform:translate(${n1(x - hx)}px,${n1(y - hy)}px)`; };
+    const [hx, hy] = on(r, r.from, -RIM), [ex, ey] = on(r, r.from, 7 + RIM);
+    const move = (w) => { const [x, y] = on(r, w, -RIM); return `transform:translate(${n1(x - hx)}px,${n1(y - hy)}px)`; };
     const a = weekStart[r.from], b = weekStart[r.to + 1];
     const path = [[0, move(r.from)], [a, move(r.from)]];
     for (let w = r.from + 1; w <= r.to + 1; w++) path.push([weekStart[w], move(w)]);
@@ -539,7 +551,7 @@ function field(sheet, pal, { s, strips, maxH, lift, stripOf, on, heightOf, tags,
     const total = sheet.fade(tOut, tIn, { from: `translateY(${n1(-labelSize * 0.5)}px)`, dur: 0.4 });
     const hot = m === busiest;
     labels += text(x, y, m.name, { size: labelSize, fill: hot ? pal.text : pal.body, weight: 600, anchor: 'middle', cls: name });
-    if (withSum) labels += text(x, y + labelSize * 1.12, fmt(m.total), { size: labelSize, fill: hot ? pal.accent : pal.muted, weight: hot ? 700 : 400, anchor: 'middle', cls: total });
+    if (withSum) labels += text(x, y + labelSize * PITCH.total, fmt(m.total), { size: labelSize, fill: hot ? pal.accent : pal.muted, weight: hot ? 700 : 400, anchor: 'middle', cls: total });
   }
 
   // the line of the best month of pull requests grows while the playhead crosses it
@@ -552,33 +564,36 @@ function field(sheet, pal, { s, strips, maxH, lift, stripOf, on, heightOf, tags,
   return { tiles, head, labels, bracket };
 }
 
+/** track of a flag's text: a small hop in the tour, slides out at tOut and back in at tIn; dx: where it hides */
+const labelTrack = (sheet, { tour, tOut, tIn, dx = -18 }) => {
+  const on = 'opacity:1;transform:none', off = `opacity:0;transform:translateX(${dx}px)`;
+  return sheet.track([[0, on], [tour, on, 'out'], [tour + 0.2, 'opacity:1;transform:translateY(-7px)', 'inOut'], [tour + 0.65, on], [tOut, on, 'in'], [tOut + 0.3, off], [tIn, off, 'out'], [tIn + 0.5, on], [HERO.T, on]]);
+};
+
 /** A flag on a hairline: the pole grows from the column, then the text slides out. It rides the final wave with its column. */
 function flag(sheet, pal, { i, from, lift, labelY, side = 'right', big, small, tIn, tOut, tour, size = 46, sub = 22, color, gap = 14, covers = 0 }) {
-  const [x, y] = from, top = labelY - size * 0.72, len = y - top, wave = rippleTime(i);
+  const [x, y] = from, top = labelY - size * POLE_TOP, len = y - top, wave = rippleTime(i);
   const pole = sheet.track([[0, 'transform:none'], [tOut, 'transform:none', 'in'], [tOut + 0.25, 'transform:scaleY(0)'], [tIn, 'transform:scaleY(0)', 'out'], [tIn + 0.45, 'transform:none'],
     ...WAVE.map(([t, z, e]) => [wave + t, `transform:translateY(${n1(-lift * z)}px) scaleY(${(1 - (lift * z) / len).toFixed(3)})`, e]), [HERO.T, 'transform:none']]);
-  const label = sheet.track([[0, 'opacity:1;transform:none'], [tour, 'opacity:1;transform:none', 'out'], [tour + 0.2, 'opacity:1;transform:translateY(-7px)', 'inOut'], [tour + 0.65, 'opacity:1;transform:none'],
-    [tOut, 'opacity:1;transform:none', 'in'], [tOut + 0.3, `opacity:0;transform:translateX(${side === 'right' ? -18 : 18}px)`], [tIn + 0.18, `opacity:0;transform:translateX(${side === 'right' ? -18 : 18}px)`, 'out'], [tIn + 0.68, 'opacity:1;transform:none'], [HERO.T, 'opacity:1;transform:none']]);
+  const label = labelTrack(sheet, { tour, tOut, tIn: tIn + 0.18, dx: side === 'right' ? -18 : 18 });
   const dot = sheet.track([[0, 'transform:none'], [tour, 'transform:none', 'out'], [tour + 0.2, 'transform:scale(1.9)', 'inOut'], [tour + 0.65, 'transform:none'], [tOut, 'transform:none'], [tOut + 0.2, 'transform:scale(0)'], [tIn, 'transform:scale(0)', 'spring'], [tIn + 0.4, 'transform:none'],
     ...WAVE.map(([t, z, e]) => [wave + t, `transform:translateY(${n1(-lift * z)}px)`, e]), [HERO.T, 'transform:none']]);
   // over columns the text gets an outline in the background colour
   const extra = covers ? ` stroke="${pal.bg}" stroke-width="6" stroke-linejoin="round" paint-order="stroke"` : '';
   const tx = side === 'right' ? x + gap : x - gap, anchor = side === 'right' ? 'start' : 'end';
   return `<path class="B ${pole}" d="M${n1(x)} ${n1(y)}V${n1(top)}" stroke="${pal.muted}" stroke-width="2"/><circle class="P ${dot}" cx="${n1(x)}" cy="${n1(y)}" r="5.5" fill="${pal.text}" stroke="${pal.bg}" stroke-width="1.5"/>` +
-    `<g class="${label}">${text(tx, labelY, big, { size, fill: color ?? pal.text, weight: 700, anchor, extra })}${text(tx, labelY + sub * 1.3, small, { size: sub, fill: pal.body, anchor, extra })}</g>`;
+    `<g class="${label}">${text(tx, labelY, big, { size, fill: color ?? pal.text, weight: 700, anchor, extra })}${text(tx, labelY + sub * PITCH.flag, small, { size: sub, fill: pal.body, anchor, extra })}</g>`;
 }
 
 /** The pull requests of the whole month, hung on the bracket under it. elbow: where the line leaves the bracket, its level, its end and the top of its pole; end: the text ends at x */
 function monthFlag(sheet, pal, { bracket, x, y, size, sub, small, elbow, end }) {
   const tOut = sinkTime(prMonth.last), tIn = flagTimes.month, tour = HERO.tour.month + 0.1;
-  const label = sheet.track([[0, 'opacity:1;transform:none'], [tour, 'opacity:1;transform:none', 'out'], [tour + 0.2, 'opacity:1;transform:translateY(-7px)', 'inOut'], [tour + 0.65, 'opacity:1;transform:none'],
-    [tOut, 'opacity:1;transform:none', 'in'], [tOut + 0.3, 'opacity:0;transform:translateX(-18px)'], [tIn, 'opacity:0;transform:translateX(-18px)', 'out'], [tIn + 0.5, 'opacity:1;transform:none'], [HERO.T, 'opacity:1;transform:none']]);
+  const label = labelTrack(sheet, { tour, tOut, tIn });
   const line = elbow ? `<path class="${sheet.fade(tOut, tIn - 0.1, { dur: 0.3 })}" d="M${n1(elbow.from)} ${n1(elbow.y0)}${elbow.from !== elbow.x ? `H${n1(elbow.x)}` : ''}V${n1(elbow.y)}${elbow.to === undefined ? '' : `H${n1(elbow.to)}`}${elbow.pole ? `V${n1(elbow.pole)}` : ''}" fill="none" stroke="${pal.merged}" stroke-width="2"/>` : '';
   const anchor = end ? 'end' : 'start';
-  return bracket + line + `<g class="${label}">${text(x, y, fmt(prMonth.prs), { size, fill: pal.merged, weight: 700, anchor })}${text(x, y + sub * 1.35, small, { size: sub, fill: pal.body, anchor })}</g>`;
+  return bracket + line + `<g class="${label}">${text(x, y, fmt(prMonth.prs), { size, fill: pal.merged, weight: 700, anchor })}${text(x, y + sub * PITCH.month, small, { size: sub, fill: pal.body, anchor })}</g>`;
 }
 
-const FULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const fullMonth = (m) => FULL[+m.key.slice(5) - 1];
 
 /** track for a strip of months that shows the month under the playhead. The jump back to the start happens unseen or with the sink */
@@ -608,7 +623,7 @@ function caption(sheet, pal, { x, y, size, byMonth = false }) {
 /** private and public share of the year as one bar. The split is known for the year only, so it empties while the days are counted */
 function splitBar(sheet, pal, { x, y, w }) {
   const gap = 4, a = ((w - gap) * totals.private) / Math.max(1, totals.contributions), b = w - gap - a, h = 12, t = HERO.sweepEnd + 0.15;
-  const fill = (from, dur) => sheet.track([[0, 'transform:none'], [HERO.sink, 'transform:none', 'in'], [HERO.sink + 0.5, 'transform:scaleX(0)'], [from, 'transform:scaleX(0)', 'out'], [from + dur, 'transform:none'], [HERO.T, 'transform:none']]);
+  const fill = (from, dur) => sheet.leave('transform:none', 'transform:scaleX(0)', HERO.sink, from, { dur, gone: 0.5 });
   return `<rect x="${x}" y="${y}" width="${n1(a)}" height="${h}" rx="3" fill="${pal.empty}"/><rect x="${n1(x + a + gap)}" y="${y}" width="${n1(b)}" height="${h}" rx="3" fill="${pal.empty}"/>` +
     `<rect class="X ${fill(t, 0.8)}" x="${x}" y="${y}" width="${n1(a)}" height="${h}" rx="3" fill="${pal.levels[3]}"/><rect class="X ${fill(t + 0.55, 0.5)}" x="${n1(x + a + gap)}" y="${y}" width="${n1(b)}" height="${h}" rx="3" fill="${pal.publicPart}"/>` +
     `<g class="${restTrack(sheet, 0.25)}">${text(x, y + 42, `${fmt(totals.private)} private`, { size: 22, fill: pal.body })}${text(x + w, y + 42, `${fmt(publicCount)} public`, { size: 22, fill: pal.body, anchor: 'end' })}</g>`;
@@ -626,13 +641,13 @@ function monthReadout(sheet, pal, { x, y }) {
 
 const HERO_TITLE = `${data.name}: ${fmt(totals.contributions)} GitHub contributions in the last year, as a 3D calendar`;
 const HERO_DESC = `Isometric contribution calendar, ${days[0].date} to ${days[LAST].date}. ${fmt(totals.contributions)} contributions, ${fmt(totals.private)} of them private. ` +
-  `${plural(totals.activeDays, 'active day')}. Best day ${fmt(best.count)} on ${shortDate(best.date)}. Longest streak ${plural(Math.max(run.len, streak?.len ?? 0), 'day')}, current streak ${plural(data.currentStreak ?? 0, 'day')}. ` +
+  `${plural(totals.activeDays, 'active day')}. Best day ${fmt(best.count)} on ${shortDate(best.date)}. Longest streak ${plural(run.len, 'day')}, current streak ${plural(data.currentStreak ?? 0, 'day')}. ` +
   `${growth.desc} ${fmt(totals.mergedPRs)} pull requests merged in ${totals.projects} open source projects.`;
 
 /** merged PRs in this window, stepping up at the end of each month (the data has months, not days) */
-const mergedBefore = totals.mergedPRs - months.reduce((a, m) => a + (data.mergedByMonth[m.key] ?? 0), 0);
+const mergedBefore = totals.mergedPRs - sum(months.map((m) => m.prs));
 function mergedAfterDay(i) {
-  return mergedBefore + months.reduce((a, m) => a + (m.lastIdx <= i ? data.mergedByMonth[m.key] ?? 0 : 0), 0);
+  return mergedBefore + sum(months.filter((m) => m.lastIdx <= i).map((m) => m.prs));
 }
 
 const flagTimes = {
@@ -669,14 +684,14 @@ const LOOSE = [56, 30];
  * Places for a flag on a pole. days: where it may stand, the usual one first. rise: usual height of the text above the
  * column. small: the small line, or a list with a shorter one for narrow places. calm: free space to the other flags.
  */
-function polePlaces(f, { days: at, perDay = 1.2, calm = 0, rise, side, size, sub, gap: near = 14, big, small, omit }, { width, minY, top = minY, fixed }) {
-  const out = [], only = at.length === 1 && at[0] === bestIdx;
+function polePlaces(f, { days: at, perDay = 1.2, calm = 0, rise, side, size, sub, gap: near = 14, big, small, omit, always = false }, { width, minY, top = minY, fixed }) {
+  const out = [];
   const byDay = new Map(f.columns.map((c) => [c.i, c]));
   const search = (loose) => [small].flat().forEach((line, short) => at.forEach((i, n) => {
     const w = Math.max(textWidth(big, size, true), textWidth(line, sub));
     const own = byDay.get(i), { x, y } = own, usual = Math.max(minY, Math.round((y - rise) / 2) * 2);
     // a marker needs a visible top, and the best column keeps its own pole apart
-    if (!only && (own.hidden > HIDDEN * f.s || (own.strip === f.best.strip && Math.abs(x - f.best.x) < 2 * COS * f.s - 1))) return;
+    if (!always && (own.hidden > HIDDEN * f.s || (own.strip === f.best.strip && Math.abs(x - f.best.x) < 2 * COS * f.s - 1))) return;
     const pole = (top) => [x - 1, top, x + 1, y], lights = f.columns.filter((c) => c.light && c !== own && c.box[0] < x + 1 && c.box[2] > x - 1);
     // the last wave lifts the column: a text close to the pole stays above that, a lower one stands a bit further away
     const half = own.x - own.box[0], beside = Math.max(near, half + 8);
@@ -684,8 +699,8 @@ function polePlaces(f, { days: at, perDay = 1.2, calm = 0, rise, side, size, sub
       const x0 = sd === 'right' ? x + gap : x - gap - w;
       if (x0 < EDGE || x0 + w > width - EDGE) continue;
       const under = f.columns.filter((c) => c.box[0] < x0 + w + 3 && c.box[2] > x0 - 3);
-      for (let labelY = usual - 4 * Math.floor((usual - top) / 4); y - (labelY - size * 0.72) >= f.lift * 1.3; labelY += 4) {
-        const label = [x0, labelY - size * 0.74, x0 + w, labelY + sub * 1.55], post = pole(label[1]);
+      for (let labelY = usual - 4 * Math.floor((usual - top) / 4); y - (labelY - size * POLE_TOP) >= f.lift * 1.3; labelY += 4) {
+        const label = [x0, labelY - size * 0.74, x0 + w, labelY + sub * (PITCH.flag + BELOW)], post = pole(label[1]);
         if (y - label[1] > LONGEST || (gap < half + 3 && label[3] > own.box[1] - f.lift)) continue;
         if (fixed.some((b) => hit(label, b.box ?? b, ...(b.pad ?? [8])) || hit(post, b.box ?? b, 6))) continue;
         const touched = under.filter((c) => hit(label, c.box, 3));
@@ -693,14 +708,14 @@ function polePlaces(f, { days: at, perDay = 1.2, calm = 0, rise, side, size, sub
         if (!loose && touched.some((c) => c.h || c.strip !== own.strip)) continue;
         out.push({ i, from: [x, y], gap, small: line, labelY, covers: touched.length, side: sd, parts: [calm ? [label[0] - calm, label[1] - calm, label[2] + calm, label[3] + calm] : label, post, [x - 7, y - 7, x + 7, y + 7]],
           cost: Math.abs(labelY - usual) * 0.25 + (sd === side ? 0 : COST.side) + (gap === near ? 0 : COST.beside) + (n && COST.anchor + n * perDay) + (touched.length && COST.floor) + (loose && COST.covered + touched.length * 10) +
-            (!only && lights.some((c) => hit(post, c.box)) ? COST.tower : 0) + own.backdrop * COST.behind + short * COST.shortLine });
+            (!always && lights.some((c) => hit(post, c.box)) ? COST.tower : 0) + own.backdrop * COST.behind + short * COST.shortLine });
       }
     }
   }));
   search(false);
   // the best day is always shown
-  if (only && !out.length) search(true);
-  if (!only || !out.length) out.push({ omitted: true, cost: omit, parts: [] });
+  if (always && !out.length) search(true);
+  if (!always || !out.length) out.push({ omitted: true, cost: omit, parts: [] });
   return out.sort((a, b) => a.cost - b.cost);
 }
 
@@ -721,8 +736,8 @@ function monthPlaces(f, { dx, dy, at, size: full, sub: fullSub, omit }, { width,
       if (reach > 420) continue;
       // always under the calendar, never above it
       const under = Math.max(40, ...solid.filter((c) => c.box[0] < x + w + 3 && c.box[2] > x - 3).map((c) => c.box[3] + 3 + size * 0.74));
-      for (let y = home[1] - 3 * Math.floor((home[1] - under) / 3); y + sub * 1.6 <= height; y += 3) {
-        const label = [x, y - size * 0.74, x + w, y + sub * 1.6], away = reach + Math.abs(y - home[1]);
+      for (let y = home[1] - 3 * Math.floor((home[1] - under) / 3); y + sub * (PITCH.month + BELOW) <= height; y += 3) {
+        const label = [x, y - size * 0.74, x + w, y + sub * (PITCH.month + BELOW)], away = reach + Math.abs(y - home[1]);
         if (away > (shape === 'loose' ? 520 : 420) || !clear(label, ...APART)) continue;
         const base = { x, y, size, sub, small }, cost = away * 0.15 + short * COST.shortText + (zoom < 1 ? COST.small : 0);
         if (at) { out.push({ ...base, parts: [label], cost }); continue; }
@@ -739,7 +754,7 @@ function monthPlaces(f, { dx, dy, at, size: full, sub: fullSub, omit }, { width,
         };
         if (shape === 'pole') {
           for (const [k, off] of [8, 14, 20, 26, 32, 38].entries()) for (const [n, ey] of [y + sub * 1.45, y + sub * 0.95, y + size * 0.15].entries()) {
-            if (Q[0] + off <= x - 28) add(Q[0] + off, ey, x - 12, { pole: y - size * 0.72, cost: COST.pole + k + n * 2 });
+            if (Q[0] + off <= x - 28) add(Q[0] + off, ey, x - 12, { pole: y - size * POLE_TOP, cost: COST.pole + k + n * 2 });
           }
           continue;
         }
@@ -792,7 +807,7 @@ const until = streak && streak.to < LAST ? `up to ${shortDate(days[streak.to].da
 /** the flags on poles. A running streak is about today, so its flag stays near the last day; a short one is the first to go */
 const poleFacts = ({ look, size, sub, texts }) => ({
   ...(run.len >= 3 && !isRecord && { run: { size, sub, ...look.run, days: daysOfRun(run), big: `${run.len} days`, small: texts.run, tIn: flagTimes.run, out: flagOut, tour: HERO.tour.run, omit: 700 } }),
-  ...(best.count && { best: { size, sub, ...look.best, days: [bestIdx], big: fmt(best.count), small: texts.best, tIn: flagTimes.best, out: flagOut, tour: HERO.tour.month, omit: 900 } }),
+  ...(best.count && { best: { size, sub, ...look.best, days: [bestIdx], always: true, big: fmt(best.count), small: texts.best, tIn: flagTimes.best, out: flagOut, tour: HERO.tour.month, omit: 900 } }),
   ...(streak && { now: { size, sub, ...look.now, days: daysOfRun(streak, isRecord ? 40 : 8), perDay: 6, calm: streak.len < 7 && !isRecord ? 36 : 0, big: `${fmt(streak.len)} days`, small: isRecord ? texts.record : texts.now, tIn: flagTimes.now, out: () => HERO.sink - 0.1, tour: HERO.tour.now, omit: isRecord ? 900 : streak.len < 7 ? 160 : 600 } }),
 });
 
@@ -817,7 +832,7 @@ function heroPlan(base, { month, frame, raise, legends = [{ boxes: [], cost: 0 }
         const places = f.bracket ? { ...poles, month: monthPlaces(f, { size, sub, omit: 500, ...month }, { ...area, fixed: [...area.fixed, ...legend.boxes] }) } : poles;
         const { chosen, cost: flags } = settle(places), above = raise ? Math.min(...f.columns.map((c) => c.box[1]), ...Object.keys(facts).map((name) => chosen[name].parts[0]?.[1] ?? Infinity)) : 0;
         const cost = spent + flags + legend.cost + Math.max(0, Math.min(1, (above - 300) / 100)) * COST.hole + (legend.boxes.some((b) => f.taken.some((t) => hit(b, t, 18, 4))) ? 1000 : 0);
-        if (!top || cost < top.cost - 1e-6) top = { cost, lower, chosen, legend, calendar: f, facts };
+        if (!top || cost < top.cost - 1e-6) top = { cost, chosen, legend, calendar: f, facts };
       }
     }
   }
@@ -835,10 +850,10 @@ function heroFlags(sheet, pal, { chosen, facts, calendar: f }, bracket) {
 
 const activeShare = `${Math.round((totals.activeDays / days.length) * 100)}% of the year`;
 
-const WIDE = { W: 1280, H: 952, X1: 700, X2: 980, Y1: 716, Y2: 862 };
+const WIDE = { W: 1280, H: 952, X1: 700, X2: 980, Y1: 716, Y2: 862, total: { x: 44, y: 150, size: 148 } };
 /** the dark and the light picture have the same shapes */
 const widePlan = (() => {
-  const { W, H, X1, Y1 } = WIDE, headline = 44 + reelWidth(148, totals.contributions);
+  const { W, H, X1, Y1, total } = WIDE, headline = total.x + reelWidth(total.size, totals.contributions);
   const legend = (x, y, cost, lines) => ({ x, y, cost, lines, boxes: [[x, y - 17, x + Math.max(...lines.map((l) => textWidth(l, 21))), y + 28 * (lines.length - 1) + 6]] });
   // a 54th week makes the tiles a little smaller
   return heroPlan({
@@ -852,7 +867,7 @@ const widePlan = (() => {
     texts: { run: run.len ? [`in a row, ${shortDate(days[run.from].date)} – ${shortDate(days[run.to].date)}`, 'in a row'] : '', best: [`in one day, ${shortDate(best.date)}`, `on ${shortDate(best.date)}`], now: `streak, ${until}`, record: `longest streak, ${until}` },
     month: { dx: 99.6, dy: 63.2 },
     // the counter, its caption with the bar, the month readout and the facts keep their places
-    frame: { width: W, height: H - 6, minY: 68, top: 54, fixed: [...[[44, 38, headline, 176], [50, 184, 446, 284]].map((box) => ({ box, pad: [30, 8] })), [50, 328, 300, 494], { box: [X1, Y1 - 58, W, H], pad: APART }] },
+    frame: { width: W, height: H - 6, minY: 68, top: 54, fixed: [...[[total.x, 38, headline, 176], [50, 184, 446, 284]].map((box) => ({ box, pad: [30, 8] })), [50, 328, 300, 494], { box: [X1, Y1 - 58, W, H], pad: APART }] },
     legends: [
       legend(344, 892, 0, ['1 column = 1 day, taller = more.', 'Under each month is its total.']),
       legend(372, 892, 5, ['1 column = 1 day, taller = more.', 'Under each month is its total.']),
@@ -865,9 +880,8 @@ const widePlan = (() => {
 function heroWide(theme) {
   const pal = THEMES[theme], sheet = new Sheet(HERO.T), { W, H, X1, X2, Y1, Y2 } = WIDE;
   const f = field(sheet, pal, widePlan.calendar);
-  const total = reel(sheet, { x: 44, y: 150, size: 148, series: liveSeries((i) => running[i].sum), fill: pal.text, weight: 800 });
-  const activeSeries = liveSeries((i) => running[i].active), mergedSeries = liveSeries(mergedAfterDay);
-  mergedSeries.forEach((s) => { s[1] = Math.max(s[1], mergedBefore); });
+  const total = reel(sheet, { ...WIDE.total, series: liveSeries((i) => running[i].sum), fill: pal.text, weight: 800 });
+  const activeSeries = liveSeries((i) => running[i].active), mergedSeries = liveSeries(mergedAfterDay, mergedBefore);
 
   const dim = restTrack(sheet, 0.25);
   const cell = (x, y, num, l1, l2, live) => `<path d="M${x} ${y - 58}h252" stroke="${pal.line}"/>${num}${text(x, y + 34, l1, { size: 21, fill: pal.body })}${text(x, y + 62, l2, { size: 21, fill: pal.muted, cls: live ? dim : '' })}`;
@@ -886,7 +900,7 @@ function heroWide(theme) {
 }
 
 /** Phone: the same year folded into two strips, so a tile stays a visible tile at 340 px. */
-const PHONE = { W: 720, H: 1706, X1: 24, X2: 372, Y1: 1424, Y2: 1602 };
+const PHONE = { W: 720, H: 1706, X1: 24, X2: 372, Y1: 1424, Y2: 1602, total: { x: 24, y: 142, size: 156 } };
 const phonePlan = heroPlan({
   width: PHONE.W, s: 21.4, strips: [{ from: 0, to: 26, x: 24, y: 700 }, { from: 27, to: WEEKS - 1, x: 24, y: 1176 }], maxH: 176, labelSize: 30, labelGap: 2.2, firstNudge: 0.75, wave: 1.3,
   // the upper strip leaves room for the counter and a flag
@@ -896,7 +910,7 @@ const phonePlan = heroPlan({
   look: { run: { rise: 155, side: 'left' }, best: { rise: 83, side: 'right', gap: 24 }, now: { rise: 102, side: 'left' } },
   texts: { run: 'longest streak', best: `on ${shortDate(best.date)}`, now: 'current streak', record: 'longest streak' },
   month: { at: [404, 1290] },
-  frame: { width: PHONE.W, height: PHONE.Y1 - 74, minY: 290, fixed: [[24, 24, 24 + reelWidth(156, totals.contributions), 176], [28, 176, 500, 218]].map((box) => ({ box, pad: [30, 8] })) },
+  frame: { width: PHONE.W, height: PHONE.Y1 - 74, minY: 290, fixed: [[PHONE.total.x, 24, PHONE.total.x + reelWidth(PHONE.total.size, totals.contributions), 176], [28, 176, 500, 218]].map((box) => ({ box, pad: [30, 8] })) },
   // without a flag the upper strip closes the hole under the headline and leaves more room for the flags of the lower one
   raise: (f) => Math.min(110, Math.floor(Math.min(...f.columns.filter((c) => !c.strip.from).map((c) => c.box[1])) - 262)),
 });
@@ -904,7 +918,7 @@ const phonePlan = heroPlan({
 function heroPhone(theme) {
   const pal = THEMES[theme], sheet = new Sheet(HERO.T), { W, H, X1, X2, Y1, Y2 } = PHONE;
   const f = field(sheet, pal, phonePlan.calendar);
-  const total = reel(sheet, { x: 24, y: 142, size: 156, series: liveSeries((i) => running[i].sum), fill: pal.text, weight: 800 });
+  const total = reel(sheet, { ...PHONE.total, series: liveSeries((i) => running[i].sum), fill: pal.text, weight: 800 });
   const dim = restTrack(sheet, 0.25);
   const cell = (x, y, num, l1, l2, live) => `<path d="M${x} ${y - 70}h324" stroke="${pal.line}" stroke-width="1.5"/>${num}${text(x, y + 44, l1, { size: 30, fill: pal.body })}${text(x, y + 82, l2, { size: 30, fill: pal.muted, cls: live ? dim : '' })}`;
   const big = (x, y, s, fill) => text(x, y, s, { size: 62, fill, weight: 700 });
@@ -936,13 +950,13 @@ function countUp(value, t0, t1, tOut, from = 0) {
 
 /** iso bar that sinks at tOut and springs up at tIn */
 function bar(sheet, pal, { x, y, size, h, color, tOut, tIn, dur = 0.7, ease = 'spring' }) {
-  if (!h) return `<path d="M${n1(x)} ${n1(y)}l${n1(size * COS)} ${n1(-size / 2)} ${n1(size * COS)} ${n1(size / 2)} ${n1(-size * COS)} ${n1(size / 2)}z" fill="${pal.empty}"/>`;
-  const stops = (rest, flat) => [[0, rest], [tOut, rest, 'in'], [tOut + 0.3, flat], [tIn, flat, ease], [tIn + dur, rest], [STATS_T, rest]];
+  if (!h) return `<path d="${rhombus(x, y, size * COS, size / 2)}" fill="${pal.empty}"/>`;
+  const sink = (rest, flat) => sheet.leave(rest, flat, tOut, tIn, { dur, ease });
   return box({
     x, y, w: size, d: size, h, color, pal,
-    kL: sheet.track(stops('transform:skewY(30deg) scaleY(1)', 'transform:skewY(30deg) scaleY(0)')),
-    kR: sheet.track(stops('transform:skewY(-30deg) scaleY(1)', 'transform:skewY(-30deg) scaleY(0)')),
-    kT: sheet.track(stops('transform:none', 'transform:translateY(var(--h))')),
+    kL: sink('transform:skewY(30deg) scaleY(1)', 'transform:skewY(30deg) scaleY(0)'),
+    kR: sink('transform:skewY(-30deg) scaleY(1)', 'transform:skewY(-30deg) scaleY(0)'),
+    kT: sink('transform:none', 'transform:translateY(var(--h))'),
   });
 }
 
@@ -1065,7 +1079,7 @@ function clockCard(sheet, pal, { x, y, w, h }) {
   let out = `<circle cx="${cx}" cy="${n1(cy)}" r="${r0 + len}" fill="none" stroke="${pal.line}"/><circle cx="${cx}" cy="${n1(cy)}" r="${r0 + len / 2}" fill="none" stroke="${pal.line}"/>`;
   hrs.forEach((v, i) => {
     const l = Math.max(5, (v / max) * len), t = timeOf(i);
-    const k = sheet.track([[0, 'transform:none'], [t0, 'transform:none', 'in'], [t0 + 0.35, 'transform:scaleY(0)'], [t, 'transform:scaleY(0)', 'spring'], [t + 0.55, 'transform:none'], [STATS_T, 'transform:none']]);
+    const k = sheet.leave('transform:none', 'transform:scaleY(0)', t0, t, { dur: 0.55, ease: 'spring', gone: 0.35 });
     const c = pal.levels[i === peak ? 4 : v / max >= 0.3 ? 3 : v / max >= 0.13 ? 2 : 1];
     out += `<g transform="rotate(${i * 15 + 7.5} ${cx} ${n1(cy)})"><rect class="B ${k}" x="${cx - 7}" y="${n1(cy - r0 - l)}" width="14" height="${n1(l)}" rx="3" fill="${c}"/></g>`;
   });
@@ -1099,7 +1113,7 @@ function projectsCard(sheet, pal, { x, y, w, h, count = 8, narrow = false }) {
   rows.forEach((p, i) => {
     const cy = 72 + rowH * i + rowH / 2, tIn = t0 + 0.45 + i * 0.17, full = p.repo.split('/').at(-1), badge = `${fmt(p.merged)} merged`;
     const name = fit(full, narrow ? w - 56 - 34 - textWidth(badge, 21) - textWidth(fmt(p.stars), 22) : bx - 28 - 14, 22, true);
-    const grow = sheet.track([[0, 'transform:none'], [t0, 'transform:none', 'in'], [t0 + 0.3, 'transform:scaleX(0)'], [tIn, 'transform:scaleX(0)', 'out'], [tIn + 0.8, 'transform:none'], [STATS_T, 'transform:none']]);
+    const grow = sheet.leave('transform:none', 'transform:scaleX(0)', t0, tIn, { dur: 0.8 });
     const val = sheet.fade(t0, tIn + 0.2, { from: 'translateX(-12px)' });
     const len = Math.max(5, (p.stars / max) * bmax);
     if (narrow) {
@@ -1135,7 +1149,7 @@ function mergedCard(sheet, pal, { x, y, w, h }) {
     const count = Math.min(per, n - l * per), face = { top: '', left: '', right: '' };
     for (let k = 0; k < count; k++) {
       const a = Math.floor(k / D), b = D - 1 - (k % D), X = n1(px(a, b)), Y = n1(py(a, b, l + 1));
-      face.top += `M${X} ${Y}l${n1(dx)} ${n1(-dy)} ${n1(dx)} ${n1(dy)} ${n1(-dx)} ${n1(dy)}z`;
+      face.top += rhombus(px(a, b), py(a, b, l + 1), dx, dy);
       if (a === 0) face.left += `M${X} ${Y}l${n1(dx)} ${n1(dy)}v${n1(s)}l${n1(-dx)} ${n1(-dy)}z`;
       if (b === D - 1) face.right += `M${n1(px(a, b) + dx)} ${n1(py(a, b, l + 1) + dy)}l${n1(dx)} ${n1(-dy)}v${n1(s)}l${n1(-dx)} ${n1(dy)}z`;
     }
@@ -1154,13 +1168,13 @@ function mergedCard(sheet, pal, { x, y, w, h }) {
 
 /** The part of the profile that changes every day: the last 30 days, private work included. */
 function recentCard(sheet, pal, { x, y, w, h, narrow = false }) {
-  const [t0, t1] = TURN.recent, list = days.slice(-30), all = sum(list.map((d) => d.count)), high = list.reduce((a, d) => (d.count > a.count ? d : a)), mean = all / list.length;
+  const [t0, t1] = TURN.recent, list = days.slice(-30), all = sum(list.map((d) => d.count)), high = bestDay(list), mean = all / list.length;
   const left = narrow ? 24 : 392, pitch = (w - 24 - left) / list.length, size = (pitch * 0.82) / (2 * COS), base = h - 76, tall = narrow ? h - 330 : h - 160;
   let out = '';
   list.forEach((d, i) => {
     const bw = size * COS * 2, bx = left + pitch * i + (pitch - bw) / 2, cx = bx + bw / 2, bh = d.count ? Math.max(3, (d.count / high.count) * tall) : 0, last = i === list.length - 1, tIn = t0 + 0.5 + i * 0.05;
-    const color = pal.levels[level(d.count)], on = 'transform:none', off = 'transform:scaleY(0)';
-    const k = sheet.track([[0, on], [t0, on, 'in'], [t0 + 0.3, off], [tIn, off, 'springSoft'], [tIn + 0.6, on], [STATS_T, on]]);
+    const color = pal.levels[level(d.count)];
+    const k = sheet.leave('transform:none', 'transform:scaleY(0)', t0, tIn, { dur: 0.6, ease: 'springSoft' });
     out += bh ? `<g class="B ${k}">${box({ x: bx, y: base, w: size, d: size, h: bh, color, pal })}</g>` : bar(sheet, pal, { x: bx, y: base, size, h: 0 });
     const day = +d.date.slice(8), shown = !narrow || last || (i % 5 === 0 && i < 27);
     if (shown) out += text(cx, base + 36, day, { size: 20, fill: last ? pal.text : pal.muted, weight: last ? 700 : 400, anchor: 'middle' });

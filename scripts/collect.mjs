@@ -2,6 +2,7 @@
 // Env: GITHUB_TOKEN (required), GITHUB_REPOSITORY_OWNER (login), OUT (other output file),
 // ALLOW_DROP=1 (accept a big fall of the totals once).
 import { readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { setTimeout as pause } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const TIME_ZONE = 'Europe/Warsaw';
@@ -14,7 +15,7 @@ const SEARCH_LIMIT = 1000; // GitHub search never returns more than this for one
 const PAGE = 50;
 const DAY_MS = 86_400_000;
 
-const sum = (list) => list.reduce((a, b) => a + b, 0);
+export const sum = (list) => list.reduce((a, b) => a + b, 0);
 const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
 // ---------- pure functions ----------
@@ -29,6 +30,8 @@ export function warsaw(time) {
   return { date: `${p.year}-${p.month}-${p.day}`, hour: Number(p.hour) };
 }
 
+/** every year of the profile up to the given date */
+const yearsUntil = (date) => Array.from({ length: +date.slice(0, 4) - FIRST_YEAR + 1 }, (_, i) => FIRST_YEAR + i);
 const previousDate = (date) => new Date(Date.parse(`${date}T00:00:00Z`) - DAY_MS).toISOString().slice(0, 10);
 
 /** Running streak. An empty last day does not break it: the day is not over yet. */
@@ -72,13 +75,7 @@ export function hourCounts(times) {
 
 /** Merged PRs per repository, most PRs first */
 export function groupRepos(prs) {
-  const repos = new Map();
-  for (const pr of prs) {
-    const row = repos.get(pr.repo) ?? { repo: pr.repo, merged: 0, stars: pr.stars, lang: pr.lang };
-    row.merged++;
-    repos.set(pr.repo, row);
-  }
-  return [...repos.values()].sort((a, b) => b.merged - a.merged || byText(a.repo, b.repo));
+  return [...Map.groupBy(prs, (pr) => pr.repo)].map(([repo, list]) => ({ repo, merged: list.length, stars: list[0].stars, lang: list[0].lang })).sort((a, b) => b.merged - a.merged || byText(a.repo, b.repo));
 }
 
 /** Merged PRs per main language. Repositories without a language and the smallest languages go to Other, always last. */
@@ -186,7 +183,7 @@ export function validate(p, now) {
   check(totals.contributions > 0, 'there are no contributions at all');
   check(totals.private <= totals.contributions, `private ${totals.private} is more than the total ${totals.contributions}`);
   for (const y of p.years) check(y.private <= y.total, `${y.year}: private ${y.private} is more than the total ${y.total}`);
-  same(p.years.map((y) => y.year).join(), Array.from({ length: +today.slice(0, 4) - FIRST_YEAR + 1 }, (_, i) => FIRST_YEAR + i).join(), 'list of years');
+  same(p.years.map((y) => y.year).join(), yearsUntil(today).join(), 'list of years');
 
   same(p.prHoursWarsaw.length, 24, 'number of hours');
   same(sum(p.prHoursWarsaw), openSource.opened, 'sum of hours');
@@ -220,8 +217,6 @@ export function dropProblems(previous, next) {
 class Retry extends Error {
   constructor(message, waitMs) { super(message); this.waitMs = waitMs; }
 }
-
-const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 
 /** Runs the task, then up to 3 more times when it throws Retry */
 export async function withRetry(task, sleep = pause) {
@@ -292,8 +287,7 @@ export function graphql(label, token, query, variables, usable = () => false, { 
 }
 
 async function fetchContributions(token, login, now) {
-  const years = [];
-  for (let y = FIRST_YEAR; y <= +warsaw(now).date.slice(0, 4); y++) years.push(y);
+  const years = yearsUntil(warsaw(now).date);
   // one request for everything, so the year and the last 12 months are the same moment
   const query = `query($login: String!) { user(login: $login) { createdAt
     last: contributionsCollection { ...C }
