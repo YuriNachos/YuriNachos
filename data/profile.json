@@ -1,15 +1,15 @@
 {
- "generated": "2027-01-01",
+ "generated": "2027-01-02",
  "name": "Yuri Chukhlib",
  "login": "YuriNachos",
  "role": "iOS Engineering Manager",
  "city": "Warsaw",
  "totals": {
-  "contributions": 8456,
-  "private": 7499,
+  "contributions": 8463,
+  "private": 7506,
   "mergedPRs": 206,
   "projects": 53,
-  "activeDays": 254,
+  "activeDays": 256,
   "bestDay": {
    "date": "2026-12-30",
    "weekday": 3,
@@ -1866,7 +1866,12 @@
   {
    "date": "2027-01-01",
    "weekday": 5,
-   "count": 0
+   "count": 6
+  },
+  {
+   "date": "2027-01-02",
+   "weekday": 6,
+   "count": 1
   }
  ],
  "merged": [
@@ -1879,85 +1884,85 @@
   {
    "repo": "openclaw/openclaw",
    "merged": 9,
-   "stars": 397216,
+   "stars": 397266,
    "lang": "TypeScript"
   },
   {
    "repo": "jtroo/kanata",
    "merged": 8,
-   "stars": 8272,
+   "stars": 8275,
    "lang": "Rust"
   },
   {
    "repo": "thaw-app/Thaw",
    "merged": 8,
-   "stars": 13497,
+   "stars": 13507,
    "lang": "Swift"
   },
   {
    "repo": "Zesty0wl/mac-performance-monitor",
    "merged": 7,
-   "stars": 1091,
+   "stars": 1093,
    "lang": "Swift"
   },
   {
    "repo": "boyter/scc",
    "merged": 7,
-   "stars": 8973,
+   "stars": 8974,
    "lang": "Go"
   },
   {
    "repo": "cline/cline",
    "merged": 7,
-   "stars": 72475,
+   "stars": 72490,
    "lang": "TypeScript"
   },
   {
    "repo": "kennss/SiliconScope",
    "merged": 7,
-   "stars": 1072,
+   "stars": 1073,
    "lang": "Swift"
   },
   {
    "repo": "muxy-app/muxy",
    "merged": 7,
-   "stars": 2430,
+   "stars": 2429,
    "lang": "Rust"
   },
   {
    "repo": "duongductrong/Snapzy",
    "merged": 6,
-   "stars": 3836,
+   "stars": 3842,
    "lang": "Swift"
   },
   {
    "repo": "linearmouse/linearmouse",
    "merged": 6,
-   "stars": 7420,
+   "stars": 7421,
    "lang": "Swift"
   },
   {
    "repo": "unclecode/crawl4ai",
    "merged": 6,
-   "stars": 89648,
+   "stars": 89695,
    "lang": "Python"
   },
   {
    "repo": "MacPacker/MacPacker",
    "merged": 5,
-   "stars": 1821,
+   "stars": 1825,
    "lang": "Swift"
   },
   {
    "repo": "OmniNull/OmniWM",
    "merged": 5,
-   "stars": 4228,
+   "stars": 4250,
    "lang": "Swift"
   },
   {
    "repo": "altic-dev/FluidVoice",
    "merged": 5,
-   "stars": 13942,
+   "stars": 13960,
    "lang": "Swift"
   },
   {
@@ -1975,31 +1980,31 @@
   {
    "repo": "nickustinov/itsyhome-macos",
    "merged": 5,
-   "stars": 1029,
+   "stars": 1030,
    "lang": "Swift"
   },
   {
    "repo": "yattee/yattee",
    "merged": 5,
-   "stars": 3897,
+   "stars": 3895,
    "lang": "Swift"
   },
   {
    "repo": "Caldis/Mos",
    "merged": 4,
-   "stars": 22279,
+   "stars": 22286,
    "lang": "Swift"
   },
   {
    "repo": "ayangweb/EcoPaste",
    "merged": 4,
-   "stars": 7842,
+   "stars": 7855,
    "lang": "Go"
   },
   {
    "repo": "beekeeper-studio/beekeeper-studio",
    "merged": 4,
-   "stars": 24025,
+   "stars": 24029,
    "lang": "TypeScript"
   },
   {
@@ -2011,7 +2016,7 @@
   {
    "repo": "elizaOS/eliza",
    "merged": 4,
-   "stars": 20028,
+   "stars": 20030,
    "lang": "TypeScript"
   },
   {
@@ -2023,25 +2028,25 @@
   {
    "repo": "realskyrin/capcap",
    "merged": 4,
-   "stars": 1191,
+   "stars": 1194,
    "lang": "Swift"
   },
   {
    "repo": "rxhanson/Rectangle",
    "merged": 4,
-   "stars": 30599,
+   "stars": 30605,
    "lang": "Swift"
   },
   {
    "repo": "sw33tLie/macshot",
    "merged": 4,
-   "stars": 4829,
+   "stars": 4844,
    "lang": "Swift"
   },
   {
    "repo": "Canop/broot",
    "merged": 3,
-   "stars": 13316,
+   "stars": 13315,
    "lang": "Rust"
   },
   {
@@ -2053,19 +2058,19 @@
   {
    "repo": "darrylmorley/whatcable",
    "merged": 3,
-   "stars": 9621,
+   "stars": 9624,
    "lang": "Swift"
   },
   {
    "repo": "didriksg/Crisp",
    "merged": 3,
-   "stars": 2876,
+   "stars": 2887,
    "lang": "Swift"
   },
   {
    "repo": "iina/iina",
    "merged": 3,
-   "stars": 47781,
+   "stars": 47793,
    "lang": "Swift"
   },
   {
@@ -2083,13 +2088,13 @@
   {
    "repo": "Javis603/token-monitor",
    "merged": 2,
-   "stars": 5205,
+   "stars": 5220,
    "lang": "JavaScript"
   },
   {
    "repo": "Sequel-Ace/Sequel-Ace",
    "merged": 2,
-   "stars": 7572,
+   "stars": 7571,
    "lang": "Objective-C"
   },
   {
@@ -2101,31 +2106,31 @@
   {
    "repo": "abiosoft/colima",
    "merged": 2,
-   "stars": 32209,
+   "stars": 32217,
    "lang": "Go"
   },
   {
    "repo": "orhun/git-cliff",
    "merged": 2,
-   "stars": 12535,
+   "stars": 12536,
    "lang": "Rust"
   },
   {
    "repo": "p0deje/Maccy",
    "merged": 2,
-   "stars": 22845,
+   "stars": 22852,
    "lang": "Swift"
   },
   {
    "repo": "sozercan/kaset",
    "merged": 2,
-   "stars": 2789,
+   "stars": 2794,
    "lang": "Swift"
   },
   {
    "repo": "yorukot/superfile",
    "merged": 2,
-   "stars": 24316,
+   "stars": 24327,
    "lang": "Go"
   },
   {
@@ -2149,19 +2154,19 @@
   {
    "repo": "Wilfred/difftastic",
    "merged": 1,
-   "stars": 26438,
+   "stars": 26443,
    "lang": "Rust"
   },
   {
    "repo": "acsandmann/rift",
    "merged": 1,
-   "stars": 2900,
+   "stars": 2906,
    "lang": "Rust"
   },
   {
    "repo": "espanso/espanso",
    "merged": 1,
-   "stars": 15052,
+   "stars": 15056,
    "lang": "Rust"
   },
   {
@@ -2173,19 +2178,19 @@
   {
    "repo": "modem-dev/hunk",
    "merged": 1,
-   "stars": 10116,
+   "stars": 10118,
    "lang": "TypeScript"
   },
   {
    "repo": "pakerwreah/Calendr",
    "merged": 1,
-   "stars": 2496,
+   "stars": 2497,
    "lang": "Swift"
   },
   {
    "repo": "stablyai/orca",
    "merged": 1,
-   "stars": 228330,
+   "stars": 229954,
    "lang": "TypeScript"
   }
  ],
@@ -2194,9 +2199,9 @@
    "repo": "claude-scope",
    "what": "status line for Claude Code",
    "lang": "TypeScript",
-   "downloadsLastYear": 15488,
-   "downloadsFrom": "2025-12-31",
-   "downloadsTo": "2026-12-30",
+   "downloadsLastYear": 15504,
+   "downloadsFrom": "2026-01-01",
+   "downloadsTo": "2026-12-31",
    "version": "1.2.0"
   }
  ],
@@ -2269,9 +2274,9 @@
   },
   {
    "year": 2027,
-   "total": 0,
-   "private": 0,
-   "activeDays": 0
+   "total": 7,
+   "private": 7,
+   "activeDays": 2
   }
  ],
  "languages": [
@@ -2383,8 +2388,8 @@
   1355,
   1376,
   873,
-  791,
-  1153
+  797,
+  1154
  ],
  "contributionsByMonth": {
   "2025-12": 49,
@@ -2400,11 +2405,11 @@
   "2026-10": 571,
   "2026-11": 394,
   "2026-12": 1297,
-  "2027-01": 0
+  "2027-01": 7
  },
- "currentStreak": 21,
- "streakEnd": "2026-12-31",
- "combinedStarsOfMergedProjects": 1273390,
+ "currentStreak": 23,
+ "streakEnd": "2027-01-02",
+ "combinedStarsOfMergedProjects": 1275331,
  "openSource": {
   "opened": 506,
   "merged": 206,
